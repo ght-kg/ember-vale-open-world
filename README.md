@@ -1,0 +1,54 @@
+# Ember Vale
+
+A top-down 2.5D open-world exploration game built with plain Canvas 2D and ES modules — static files only, no build step, no external assets, libraries or fonts.
+
+Cross one continuous 3400 x 2500 world on foot or by horse cart: green meadows, pine forest, golden dunes, snowy peaks, Mirrorlake and the winding Ember River with bridges, villages with roofed houses, a harbor with boats, windmills, desert ruins, a frost gate, and the Ember Spire on a hill. Discover named landmarks, collect ember shards, fight drifting ember sprites, and complete a five-step quest to bring fire back to the vale.
+
+## Play
+
+```sh
+node serve.ts
+# open http://localhost:8080
+```
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| WASD / Arrows | Move |
+| Shift | Sprint (uses stamina) |
+| Mouse | Aim |
+| Space / Left Click | Swing sword |
+| E | Interact (talk, read signs, ring bell, light braziers, ride/dismount cart) |
+| M | Full world map |
+| H or ? | Help overlay |
+| P / Esc | Pause / close overlay |
+| N | Toggle ambient sound |
+| Mouse Wheel | Zoom |
+
+Ember shards are collected simply by walking near them. The horse cart is parked by the road on the east edge of Hearthwick; press E beside it to ride (faster, road speed bonus, dust trail) and E again to dismount.
+
+## Main quest chain
+
+1. Deliver lantern oil to Keeper Bram at the Harbor of Cinders.
+2. Ring the Sunken Bell on its island in Mirrorlake.
+3. Gather 5 ember shards from the 12 scattered across the biomes.
+4. Light the 3 braziers along the Ember Spire ascent.
+5. Climb and light the Ember Spire (win screen with stats, then free roam).
+
+## Deterministic screenshot scenes
+
+`?shot=cover|map|ride|night&seed=7` stages that scene through real game state, paints one frame, and sets `window.__shotReady = true`.
+
+## Source outline (`game/src/`)
+
+- `config.js` — world size, palette, roads, river, landmarks, shards, braziers, NPCs, quest text
+- `random.js` — seeded PRNG, value noise, fbm, colour mixing and geometry helpers
+- `worldgen.js` — deterministic biome/water/road sampling, villages, props, ambient life and pickups
+- `quests.js` — 5-step quest state, dialogue, interaction discovery and region names
+- `input.js` — keyboard/mouse state, edge-triggered presses, wheel zoom
+- `audio.js` — guarded WebAudio synth (pickup, sword, bell, quest, ambient pad)
+- `render.js` — offscreen painterly terrain, 2.5D props/characters, day-night tint, weather and glows
+- `hud.js` — quest panel, compass, terrain minimap, vitals, dialogue, full map and overlays
+- `shots.js` — deterministic screenshot staging
+- `main.js` — game loop, movement, collisions, combat, interactions and progression
