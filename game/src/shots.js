@@ -28,11 +28,17 @@ export function applyShot(state, shot, seed) {
   // Fresh world entities for a deterministic baseline
   for (const s of world.shards) s.collected = false;
   for (const b of world.braziers) b.lit = false;
+  for (const ws of world.waystones) ws.attuned = false;
   world.spireLit = false;
   world.bellRung = false;
   quest.step = 0;
   quest.shards = 0;
   quest.braziersLit = 0;
+  quest.waystones = 0;
+  quest.score = 0;
+  state.combo = 0;
+  state.comboTimer = 0;
+  state.onboardingTimer = 0;
   quest.oilDelivered = false;
   quest.bellRung = false;
   quest.spireLit = false;
@@ -57,6 +63,8 @@ export function applyShot(state, shot, seed) {
     quest.discoveries = new Set(['hearthwick', 'windmill', 'bridge', 'spire']);
     state.locationName = 'Hearthwick';
     state.locationTimer = 0;
+    state.mouse = { x: -100, y: -100 };
+    state.mode = 'title';
     // A few drifting golden motes on the village road
     for (let i = 0; i < 14; i++) {
       state.particles.push({ x: 980 + i * 38, y: 1300 + Math.sin(i * 2.1) * 90,
@@ -94,6 +102,10 @@ export function applyShot(state, shot, seed) {
     quest.bellRung = true;
     world.bellRung = true;
     quest.shards = 4;
+    quest.waystones = 2;
+    quest.score = 680;
+    world.waystones[0].attuned = true;
+    world.waystones[1].attuned = true;
     for (const i of [0, 1, 2, 4]) world.shards[i].collected = true;
     quest.discoveries = new Set(['hearthwick', 'windmill', 'bridge', 'ruins']);
     state.locationName = 'Hearthwick Bridge';
@@ -123,6 +135,9 @@ export function applyShot(state, shot, seed) {
     quest.bellRung = true;
     world.bellRung = true;
     quest.shards = 7;
+    quest.waystones = 3;
+    quest.score = 1940;
+    for (const ws of world.waystones) ws.attuned = true;
     for (const i of [1, 2, 3, 4, 8, 10, 11]) world.shards[i].collected = true;
     quest.braziersLit = 3;
     for (const b of world.braziers) b.lit = true;

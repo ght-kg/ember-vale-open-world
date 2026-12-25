@@ -4,6 +4,7 @@
 import { WORLD, LANDMARKS } from './config.js';
 import { getQuestTarget, questProgress, currentStep } from './quests.js';
 import { clamp } from './random.js';
+import { drawTitleHero } from './render.js';
 
 const FONT_UI = '"Trebuchet MS", "Segoe UI", sans-serif';
 const FONT_TITLE = 'Georgia, "Times New Roman", serif';
@@ -109,6 +110,10 @@ function drawQuestPanel(ctx, w, h, state) {
   diamond(ctx, x + 22, y + 19, 7, '#ffb44d', null);
   const step = currentStep(state.quest);
   shadowText(ctx, `MAIN QUEST  ·  CHAPTER ${Math.min(state.quest.step + 1, 5)} / 5`, x + 38, y + 24, '#ffd88d', `bold 13px ${FONT_UI}`);
+  rr(ctx, x + pw - 96, y + 8, 86, 22, 7);
+  ctx.fillStyle = 'rgba(255,205,105,0.16)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,205,105,0.45)'; ctx.lineWidth = 1; ctx.stroke();
+  shadowText(ctx, `★ ${state.quest.score}`, x + pw - 53, y + 23, '#ffe09a', `bold 12px ${FONT_UI}`, 'center');
   shadowText(ctx, step.title, x + 18, y + 56, '#ffffff', `bold 22px ${FONT_TITLE}`);
   shadowText(ctx, step.short, x + 18, y + 82, '#d4e2e8', `15px ${FONT_UI}`);
 
@@ -199,16 +204,27 @@ function drawMinimap(ctx, w, h, state) {
     ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, 6.283); ctx.fill(); ctx.stroke();
   }
+  for (const ws of state.world.waystones) {
+    if (ws.attuned) continue;
+    const p = toMap(ws.x, ws.y);
+    if (p.x < ix - 6 || p.x > ix + iw + 6 || p.y < iy - 6 || p.y > iy + ih + 6) continue;
+    diamond(ctx, p.x, p.y, 4.5, '#9be8ff', '#1e3a48');
+  }
   // Quest diamond
   const qx = clamp(tp.x, ix + 8, ix + iw - 8);
   const qy = clamp(tp.y, iy + 8, iy + ih - 8);
   const pulse = 1 + 0.18 * Math.sin(state.time * 5);
   diamond(ctx, qx, qy, 8 * pulse, '#ffd25e', '#7a4212');
 
-  // Player arrow
+  // Player view cone and arrow
   ctx.save();
   ctx.translate(pp.x, pp.y);
   ctx.rotate(state.player.angle + Math.PI / 2);
+  const cone = ctx.createRadialGradient(0, 0, 2, 0, 0, 30);
+  cone.addColorStop(0, 'rgba(255,240,190,0.32)');
+  cone.addColorStop(1, 'rgba(255,240,190,0)');
+  ctx.fillStyle = cone;
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 30, -Math.PI * 0.72, -Math.PI * 0.28); ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#ffffff';
   ctx.strokeStyle = '#1b2b36';
   ctx.lineWidth = 2;
@@ -260,7 +276,7 @@ function drawHeart(ctx, x, y, r, full) {
 
 function drawVitals(ctx, w, h, state) {
   const p = state.player;
-  const x = 22, y = h - 126, pw = 302, ph = 104;
+  const x = 22, y = h - 146, pw = 302, ph = 124;
   panel(ctx, x, y, pw, ph, '#0d1622', 'rgba(235,191,108,0.7)', 14);
 
   for (let i = 0; i < p.maxHp; i++) drawHeart(ctx, x + 28 + i * 30, y + 26, 11, i < p.hp);
@@ -276,9 +292,12 @@ function drawVitals(ctx, w, h, state) {
   // XP
   shadowText(ctx, 'XP', x + 16, y + 82, '#b9d1dc', `bold 11px ${FONT_UI}`);
   drawBar(ctx, x + 82, y + 72, 200, 11, p.xp / p.xpNext, '#a97be0', '#d9bcff');
-  // Shards
+  // Collectibles
   diamond(ctx, x + 16, y + 96, 5, '#ffd25e', null);
   shadowText(ctx, `${state.quest.shards} / 12 shards`, x + 27, y + 100, '#ffe2a4', `bold 11px ${FONT_UI}`);
+  diamond(ctx, x + 162, y + 96, 5, '#9be8ff', null);
+  shadowText(ctx, `${state.quest.waystones} / ${state.world.waystones.length} waystones`, x + 173, y + 100, '#beefff', `bold 11px ${FONT_UI}`);
+  shadowText(ctx, `SCORE  ${state.quest.score}`, x + 16, y + 116, '#c8dae2', `bold 11px ${FONT_UI}`);
 }
 
 function drawBar(ctx, x, y, w, h, frac, color, hi) {
@@ -291,17 +310,41 @@ function drawBar(ctx, x, y, w, h, frac, color, hi) {
   rr(ctx, x + 2, y + 1, Math.max(1, fw - 4), Math.max(2, h * 0.35), h / 4); ctx.fill();
 }
 
-function drawControlsHint(ctx, w, h) {
+function drawControlsHint(ctx, w, h, state) {
   const txt = 'WASD Move   ·   Shift Sprint   ·   Space / Click Sword   ·   E Interact   ·   M Map   ·   H Help   ·   N Sound';
+  ctx.save();
+  ctx.globalAlpha = state.onboardingTimer > 0 ? 1 : 0.72;
   ctx.font = `bold 13px ${FONT_UI}`;
   const bw = Math.min(w - 40, ctx.measureText(txt).width + 36);
   const x = w / 2 - bw / 2, y = h - 38;
   panel(ctx, x, y, bw, 28, '#0d1622', 'rgba(210,190,140,0.4)', 14);
   shadowText(ctx, txt, w / 2, y + 19, '#e5edf0', `bold 13px ${FONT_UI}`, 'center');
+  ctx.restore();
 }
 
 function drawBanners(ctx, w, h, state) {
-  if (state.locationTimer > 0) {
+  if (state.onboardingTimer > 0) {
+    const a = clamp(Math.min(state.onboardingTimer / 1.2, 1), 0, 1);
+    ctx.save();
+    ctx.globalAlpha = a;
+    const bw = Math.min(w - 60, 540), x = w / 2 - bw / 2, y = 74;
+    panel(ctx, x, y, bw, 66, 'rgba(16,24,36,0.92)', 'rgba(255,205,105,0.9)', 12);
+    diamond(ctx, x + 24, y + 22, 7, '#ffd25e', null);
+    shadowText(ctx, 'FIRST OBJECTIVE', x + 40, y + 27, '#ffd88d', `bold 13px ${FONT_UI}`);
+    shadowText(ctx, 'Talk to Elder Maren, then follow the golden arrow to the Harbor.',
+      x + 22, y + 51, '#eef4f4', `bold 14px ${FONT_UI}`);
+    ctx.restore();
+  }
+  if (state.combo > 1 && state.comboTimer > 0) {
+    const a = clamp(state.comboTimer / 0.6, 0, 1);
+    ctx.save();
+    ctx.globalAlpha = a;
+    const bx = w - 254, by = 218;
+    panel(ctx, bx, by, 232, 42, '#2a1a10', 'rgba(255,175,75,0.9)', 10);
+    shadowText(ctx, `${state.combo}x COMBO`, bx + 116, by + 28, '#ffd47a', `bold 20px ${FONT_TITLE}`, 'center');
+    ctx.restore();
+  }
+  if (state.locationTimer > 0 && state.onboardingTimer <= 0) {
     const a = clamp(state.locationTimer / 0.8, 0, 1);
     ctx.save();
     ctx.globalAlpha = a;
@@ -416,6 +459,12 @@ function drawFullMap(ctx, w, h, state) {
     ctx.fillText(lm.name, lx, ly);
   }
 
+  for (const ws of state.world.waystones) {
+    if (ws.attuned) continue;
+    const p = toMap(ws.x, ws.y);
+    diamond(ctx, p.x, p.y, 5, '#9be8ff', '#1d3d4d');
+  }
+
   // Dotted route to the quest marker
   drawDottedRoute(ctx, pp.x, pp.y, tp.x, tp.y, '#ffdc74', 3.5);
 
@@ -470,34 +519,55 @@ function drawFullMap(ctx, w, h, state) {
 // ---- Screens --------------------------------------------------------------
 
 function drawTitle(ctx, w, h, state) {
-  ctx.fillStyle = 'rgba(10,16,26,0.46)';
-  ctx.fillRect(0, 0, w, h);
-  const g = ctx.createLinearGradient(0, h * 0.24, 0, h * 0.55);
-  g.addColorStop(0, '#fff2cc');
-  g.addColorStop(0.55, '#ffc86e');
-  g.addColorStop(1, '#e67f3d');
-  shadowText(ctx, 'EMBER VALE', w / 2, h * 0.35, '#fff1cc', `bold ${Math.min(92, w * 0.085)}px ${FONT_TITLE}`, 'center');
-  ctx.save();
-  ctx.font = `bold ${Math.min(92, w * 0.085)}px ${FONT_TITLE}`;
-  ctx.textAlign = 'center';
-  ctx.fillStyle = g;
-  ctx.fillText('EMBER VALE', w / 2, h * 0.35);
-  ctx.restore();
-  shadowText(ctx, 'AN OPEN WORLD OF FIRE AND FROST', w / 2, h * 0.35 + 36, '#ffe3ad', `bold 17px ${FONT_UI}`, 'center');
+  drawTitleHero(ctx, w, h, state);
 
-  // Play button
-  const bw = 260, bh = 60, bx = w / 2 - bw / 2, by = h * 0.56;
+  // Glowing hero title
+  const titleY = h * 0.30;
+  const titleSize = Math.min(96, w * 0.09);
+  const g = ctx.createLinearGradient(0, titleY - titleSize, 0, titleY + 14);
+  g.addColorStop(0, '#fff8df');
+  g.addColorStop(0.5, '#ffd07a');
+  g.addColorStop(1, '#e87b3c');
+  ctx.save();
+  ctx.font = `bold ${titleSize}px ${FONT_TITLE}`;
+  ctx.textAlign = 'center';
+  ctx.shadowColor = 'rgba(255,158,64,0.85)';
+  ctx.shadowBlur = 32;
+  ctx.fillStyle = 'rgba(20,12,18,0.55)';
+  ctx.fillText('EMBER VALE', w / 2 + 2, titleY + 3);
+  ctx.shadowBlur = 24;
+  ctx.fillStyle = g;
+  ctx.fillText('EMBER VALE', w / 2, titleY);
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(255,242,205,0.75)';
+  ctx.strokeText('EMBER VALE', w / 2, titleY);
+  ctx.restore();
+  shadowText(ctx, '✦  AN OPEN WORLD OF FIRE AND FROST  ✦', w / 2, titleY + 38, '#ffe3ad', `bold 16px ${FONT_UI}`, 'center');
+
+  // Play button with pulsing ember glow
+  const bw = 270, bh = 62, bx = w / 2 - bw / 2, by = h * 0.53;
   const mouse = state.mouse;
   const hover = mouse.x >= bx && mouse.x <= bx + bw && mouse.y >= by && mouse.y <= by + bh;
-  panel(ctx, bx, by, bw, bh, hover ? '#e88238' : '#1c2a37', '#ffd27a', 14);
-  shadowText(ctx, '▶  PLAY', w / 2, by + 39, '#fff6dd', `bold 28px ${FONT_TITLE}`, 'center');
+  const pulse = 0.5 + 0.5 * Math.sin(state.time * 2.5);
+  ctx.save();
+  ctx.shadowColor = 'rgba(255,150,55,0.9)';
+  ctx.shadowBlur = 18 + pulse * 16;
+  const bg = ctx.createLinearGradient(bx, by, bx, by + bh);
+  bg.addColorStop(0, hover ? '#ffb35c' : '#f09442');
+  bg.addColorStop(1, hover ? '#df6b2b' : '#c85b27');
+  panel(ctx, bx, by, bw, bh, bg, '#ffe0a0', 16);
+  ctx.restore();
+  shadowText(ctx, '▶  PLAY', w / 2, by + 41, '#fff8e2', `bold 30px ${FONT_TITLE}`, 'center');
 
-  const cx = w / 2 - 230, cy = by + 96;
-  panel(ctx, cx, cy, 460, 116, '#0d1622', 'rgba(235,191,108,0.55)', 12);
-  shadowText(ctx, 'WASD / Arrows  Move      Shift  Sprint      Mouse  Aim', cx + 22, cy + 30, '#e0ecef', `14px ${FONT_UI}`);
-  shadowText(ctx, 'Space / Click  Sword      E  Interact, Talk, Ride', cx + 22, cy + 56, '#e0ecef', `14px ${FONT_UI}`);
-  shadowText(ctx, 'M  World Map      H  Help      P / Esc  Pause      N  Sound', cx + 22, cy + 82, '#e0ecef', `14px ${FONT_UI}`);
-  shadowText(ctx, 'Press Enter or click Play to begin', w / 2, cy + 148, '#ffd88d', `bold 15px ${FONT_UI}`, 'center');
+  // Controls panel
+  const cx = w / 2 - 250, cy = by + 86;
+  panel(ctx, cx, cy, 500, 118, 'rgba(12,20,32,0.88)', 'rgba(235,191,108,0.65)', 12);
+  shadowText(ctx, 'WASD / Arrows  Move      Shift  Sprint      Mouse  Aim', cx + 24, cy + 30, '#e0ecef', `14px ${FONT_UI}`);
+  shadowText(ctx, 'Space / Click  Sword      E  Interact, Talk, Ride', cx + 24, cy + 56, '#e0ecef', `14px ${FONT_UI}`);
+  shadowText(ctx, 'M  World Map      H  Help      P / Esc  Pause      N  Sound', cx + 24, cy + 82, '#e0ecef', `14px ${FONT_UI}`);
+  shadowText(ctx, 'Follow the golden diamond to your first quest  ·  Press Enter or click Play',
+    w / 2, cy + 146, '#ffd88d', `bold 15px ${FONT_UI}`, 'center');
 }
 
 function drawCenteredOverlay(ctx, w, h, title, sub, hint, color) {
@@ -548,16 +618,18 @@ function drawWin(ctx, w, h, state) {
   const stats = [
     ['TIME', `${mins}:${String(secs).padStart(2, '0')}`],
     ['SHARDS', `${state.quest.shards} / 12`],
+    ['WAYSTONES', `${state.quest.waystones} / ${state.world.waystones.length}`],
     ['DISCOVERIES', `${state.quest.discoveries.size} / ${LANDMARKS.length}`],
     ['LEVEL', `${state.player.level}`],
+    ['SCORE', `${state.quest.score}`],
   ];
   stats.forEach(([label, val], i) => {
-    const sx = x + 40 + i * 132;
-    rr(ctx, sx, y + 170, 120, 88, 10);
+    const sx = x + 29 + i * 92;
+    rr(ctx, sx, y + 170, 82, 88, 10);
     ctx.fillStyle = 'rgba(255,205,110,0.10)'; ctx.fill();
     ctx.strokeStyle = 'rgba(255,205,110,0.45)'; ctx.lineWidth = 1.5; ctx.stroke();
-    shadowText(ctx, val, sx + 60, y + 215, '#ffdc8d', `bold 26px ${FONT_TITLE}`, 'center');
-    shadowText(ctx, label, sx + 60, y + 240, '#b9cdd8', `bold 11px ${FONT_UI}`, 'center');
+    shadowText(ctx, val, sx + 41, y + 215, '#ffdc8d', `bold 21px ${FONT_TITLE}`, 'center');
+    shadowText(ctx, label, sx + 41, y + 240, '#b9cdd8', `bold 9px ${FONT_UI}`, 'center');
   });
   panel(ctx, w / 2 - 140, y + 288, 280, 52, '#e47c34', '#ffd88d', 12);
   shadowText(ctx, 'CONTINUE FREE ROAM', w / 2, y + 321, '#fff6db', `bold 18px ${FONT_UI}`, 'center');

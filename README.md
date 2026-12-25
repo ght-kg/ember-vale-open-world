@@ -5,7 +5,9 @@
 
 A top-down 2.5D open-world exploration game built with plain Canvas 2D and ES modules — static files only, no build step, no external assets, libraries or fonts.
 
-Cross one continuous 3400 x 2500 world on foot or by horse cart: green meadows, pine forest, golden dunes, snowy peaks, Mirrorlake and the winding Ember River with bridges, villages with roofed houses, a harbor with boats, windmills, desert ruins, a frost gate, and the Ember Spire on a hill. Discover named landmarks, collect ember shards, fight drifting ember sprites, and complete a five-step quest to bring fire back to the vale.
+Cross one continuous 3400 x 2500 world on foot or by horse cart: green meadows, pine forest, golden dunes, snowy peaks, Mirrorlake and the winding Ember River with bridges, villages with roofed houses, a harbor with boats, windmills, desert ruins, a frost gate, and the Ember Spire on a hill. Discover named landmarks, attune three glowing waystone beacons, collect ember shards, chain sprite defeats for combo bonuses, and complete a five-step quest to bring fire back to the vale.
+
+A cinematic dusk title vista opens the game; in-game features layered mountain/tint lighting, drifting clouds, water sparkles, varied trees and ground detail, a fading first-objective banner, a golden quest arrow, and a score tracker.
 
 ## Play
 
@@ -29,7 +31,7 @@ node serve.ts
 | N | Toggle ambient sound |
 | Mouse Wheel | Zoom |
 
-Ember shards are collected simply by walking near them. The horse cart is parked by the road on the east edge of Hearthwick; press E beside it to ride (faster, road speed bonus, dust trail) and E again to dismount.
+Ember shards and glowing waystone beacons are collected simply by walking near them. Defeat ember sprites within five seconds of each other to build a combo and score bonus. The horse cart is parked by the road on the east edge of Hearthwick; press E beside it to ride (faster, road speed bonus, dust trail) and E again to dismount.
 
 ## Main quest chain
 
@@ -41,11 +43,11 @@ Ember shards are collected simply by walking near them. The horse cart is parked
 
 ## Deterministic screenshot scenes
 
-`?shot=cover|map|ride|night&seed=7` stages that scene through real game state, paints one frame, and sets `window.__shotReady = true`.
+`?shot=cover|map|ride|night&seed=7` stages that scene through real game state, paints one frame, and sets `window.__shotReady = true`. The four images in `screenshots/` are regenerated from these scenes: `1-cover.jpg` (title hero), `2-map.jpg` (world map), `3-ride.jpg` (cart & waystone), `4-night.jpg` (spire at night).
 
 ## Source outline (`game/src/`)
 
-- `config.js` — world size, palette, roads, river, landmarks, shards, braziers, NPCs, quest text
+- `config.js` — world size, palette, roads, river, landmarks, shards, braziers, waystones, NPCs, quest text
 - `random.js` — seeded PRNG, value noise, fbm, colour mixing and geometry helpers
 - `worldgen.js` — deterministic biome/water/road sampling, villages, props, ambient life and pickups
 - `quests.js` — 5-step quest state, dialogue, interaction discovery and region names

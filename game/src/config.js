@@ -93,6 +93,13 @@ export const BRAZIER_SPOTS = [
   { x: 1350, y: 630, name: 'Summit Brazier' },
 ];
 
+// Three waystone beacons along the opening roads — quick, visible early rewards.
+export const WAYSTONE_SPOTS = [
+  { x: 1160, y: 1320, name: 'Hearthwick Waystone' },
+  { x: 1240, y: 1010, name: 'Spire Road Waystone' },
+  { x: 1520, y: 1470, name: 'River Road Waystone' },
+];
+
 export const NPCS = [
   { id: 'maren', name: 'Elder Maren', x: 1010, y: 1310, color: '#b45a72', role: 'elder' },
   { id: 'bram', name: 'Keeper Bram', x: 2065, y: 2145, color: '#3f7d9b', role: 'harbor' },

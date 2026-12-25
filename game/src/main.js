@@ -55,6 +55,9 @@ const state = {
   locationTimer: 3.2,
   discoveryName: '',
   discoveryTimer: 0,
+  onboardingTimer: 0,
+  combo: 0,
+  comboTimer: 0,
   rain: 0,
   mouse: { x: 0, y: 0 },
   deathTimer: 0,
@@ -89,11 +92,10 @@ function ripple(x, y, maxR = 90) {
 
 function advanceQuest(nextStep, message) {
   state.quest.step = nextStep;
+  state.quest.score += 150;
   audio.quest();
   toast(message, 5.0);
-  if (nextStep < QUEST_STEPS.length && state.quest.discoveries.size > 0) {
-    floatText(state.player.x, state.player.y - 50, 'QUEST UPDATED', '#ffd97d');
-  }
+  floatText(state.player.x, state.player.y - 50, 'QUEST UPDATED  +150', '#ffd97d');
 }
 
 function addXp(amount) {
@@ -235,9 +237,15 @@ function swingSword() {
       e.alive = false;
       e.respawn = 28;
       state.quest.defeated++;
+      state.combo = state.comboTimer > 0 ? state.combo + 1 : 1;
+      state.comboTimer = 5;
+      const bonus = state.combo > 1 ? (state.combo - 1) * 15 : 0;
+      state.quest.score += 50 + bonus;
       burst(e.x, e.y - 10, 22, ['#ff9b3d', '#ffd66b', '#ff5e2b'], 160, 4.5);
       addXp(26);
-      floatText(e.x, e.y - 34, '+26 XP', '#ffd97d');
+      floatText(e.x, e.y - 34, state.combo > 1
+        ? `${state.combo}x COMBO  +${50 + bonus}` : '+50', '#ffd97d');
+      if (state.combo > 1) floatText(e.x, e.y - 58, '+26 XP', '#ffad66');
       if (Math.random() < 0.22 && p.hp < p.maxHp) {
         p.hp++;
         floatText(e.x, e.y - 54, '+1 HEART', '#ff8f8f');
@@ -345,6 +353,9 @@ function updateEffects(dt) {
   }
   state.locationTimer = Math.max(0, state.locationTimer - dt);
   state.discoveryTimer = Math.max(0, state.discoveryTimer - dt);
+  state.onboardingTimer = Math.max(0, state.onboardingTimer - dt);
+  state.comboTimer = Math.max(0, state.comboTimer - dt);
+  if (state.comboTimer <= 0) state.combo = 0;
 }
 
 // ---- Interactions --------------------------------------------------------
@@ -356,7 +367,7 @@ function handleInteract() {
   switch (inter.kind) {
     case 'npc': {
       const npc = inter.ref;
-      state.dialogue = { ...dialogueForNpc(npc, state.quest), index: 0, npc };
+      state.dialogue = { ...dialogueForNpc(npc, state.quest, Math.floor(state.time / 22)), index: 0, npc };
       break;
     }
     case 'sign': {
@@ -379,6 +390,7 @@ function handleInteract() {
       break;
     }
     case 'bell': {
+      state.quest.score += 75;
       world.bellRung = true;
       audio.bell();
       ripple(2380, 960, 220);
@@ -397,7 +409,8 @@ function handleInteract() {
       audio.fire();
       burst(b.x, b.y - 28, 26, ['#ffb547', '#ff6c2b', '#ffe999'], 120, 4);
       addXp(35);
-      floatText(b.x, b.y - 52, 'BRAZIER LIT', '#ffd97d');
+      state.quest.score += 75;
+      floatText(b.x, b.y - 52, 'BRAZIER LIT  +75', '#ffd97d');
       if (state.quest.step === 3 && state.quest.braziersLit >= 3) {
         advanceQuest(4, 'All three braziers burn! Climb and light the Ember Spire.');
       } else toast(`${b.name} kindled (${state.quest.braziersLit} / 3)`, 3);
@@ -444,13 +457,28 @@ function updatePickups() {
     if (Math.hypot(p.x - s.x, p.y - s.y) < 36) {
       s.collected = true;
       state.quest.shards++;
+      state.quest.score += 60;
       audio.pickup();
       burst(s.x, s.y - 20, 20, ['#ffe58a', '#ff9c3d', '#ffffff'], 110, 3.5);
-      floatText(s.x, s.y - 42, 'EMBER SHARD', '#ffe28a');
+      floatText(s.x, s.y - 42, 'EMBER SHARD  +60', '#ffe28a');
       addXp(30);
       if (state.quest.step === 2 && state.quest.shards >= 5) {
         advanceQuest(3, 'Five shards gathered! Kindle the three Spire braziers.');
       }
+    }
+  }
+  for (const ws of world.waystones) {
+    if (ws.attuned) continue;
+    if (Math.hypot(p.x - ws.x, p.y - ws.y) < 46) {
+      ws.attuned = true;
+      state.quest.waystones++;
+      state.quest.score += 100;
+      audio.pickup();
+      burst(ws.x, ws.y - 30, 24, ['#9be8ff', '#ffe08a', '#ffffff'], 120, 3.5);
+      ripple(ws.x, ws.y, 95);
+      floatText(ws.x, ws.y - 62, 'WAYSTONE ATTUNED  +100', '#9be8ff');
+      addXp(35);
+      toast(`Waystone ${state.quest.waystones} / ${world.waystones.length} attuned — ${ws.name}`, 4);
     }
   }
 }
@@ -478,6 +506,8 @@ function handleUiInput() {
   if (state.mode === 'title') {
     if (input.wasPressed('confirm') || input.consumeClick()) {
       state.mode = 'play';
+      state.onboardingTimer = 15;
+      state.locationTimer = 0;
       audio.pickup();
       toast('Quest: Deliver lantern oil to Keeper Bram at the Harbor.', 5);
     }
@@ -543,7 +573,9 @@ function loop(now) {
     checkDiscoveries(world, state.quest, state.player.x, state.player.y, (lm) => {
       state.discoveryName = lm.name;
       state.discoveryTimer = 3.4;
+      state.quest.score += 80;
       audio.pickup();
+      floatText(state.player.x, state.player.y - 66, 'NEW LANDMARK  +80', '#b9e9ff');
     });
     const region = regionNameAt(state.player.x, state.player.y);
     if (region !== state.locationName) {

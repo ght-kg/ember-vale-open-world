@@ -3,7 +3,7 @@
 
 import {
   WORLD, PALETTE, ROADS, RIVER, RIVER_WIDTH, LAKE, BRIDGES,
-  LANDMARKS, SHARD_SPOTS, BRAZIER_SPOTS, NPCS, CART_START,
+  LANDMARKS, SHARD_SPOTS, BRAZIER_SPOTS, WAYSTONE_SPOTS, NPCS, CART_START,
 } from './config.js';
 import { mulberry32, fbm, noise2, smoothstep, clamp, distToPolyline, mixHex } from './random.js';
 
@@ -27,6 +27,7 @@ export function generateWorld(seed = 7) {
     boats: [],
     shards: SHARD_SPOTS.map(([x, y], i) => ({ id: i, x, y, collected: false, phase: i * 0.9 })),
     braziers: BRAZIER_SPOTS.map((b, i) => ({ ...b, id: i, lit: false })),
+    waystones: WAYSTONE_SPOTS.map((w, i) => ({ ...w, id: i, attuned: false, phase: i * 1.7 })),
     enemies: [],
     deer: [],
     birds: [],
@@ -156,7 +157,8 @@ export function generateWorld(seed = 7) {
     const nearGate = Math.hypot(x - 1750, y - 320) < 140;
     const nearWindmill = Math.hypot(x - 1370, y - 1220) < 110;
     const nearBell = Math.hypot(x - 2380, y - 960) < 110;
-    return nearVillage || nearHarbor || nearSpire || nearRuins || nearGate || nearWindmill || nearBell
+    const nearWaystone = WAYSTONE_SPOTS.some((w) => Math.hypot(x - w.x, y - w.y) < 68);
+    return nearVillage || nearHarbor || nearSpire || nearRuins || nearGate || nearWindmill || nearBell || nearWaystone
       || roadDistance(x, y) < 44 + r || waterAt(x, y) !== null || coastY(x) - y < 45;
   }
 
@@ -249,29 +251,36 @@ export function generateWorld(seed = 7) {
         else if (roll < 0.50) addProp('shrub', x, y, 8, false, { desert: true, scale: 0.8 + rng() * 0.5 });
         else if (roll < 0.62) addProp('dune', x, y, 28, false, { scale: 0.7 + rng() * 0.9 });
       } else if (b.weights.forest > 0.45) {
-        if (roll < 0.60) addProp('pine', x, y, 24, true, { scale: 0.9 + rng() * 0.55, tint: rng() });
-        else if (roll < 0.70) addProp('oak', x, y, 24, true, { scale: 0.85 + rng() * 0.4, tint: rng() });
+        if (roll < 0.54) addProp('pine', x, y, 24, true, { scale: 0.9 + rng() * 0.55, tint: rng() });
+        else if (roll < 0.64) addProp('oak', x, y, 24, true, { scale: 0.85 + rng() * 0.4, tint: rng() });
+        else if (roll < 0.70) addProp('birch', x, y, 21, true, { scale: 0.85 + rng() * 0.4, tint: rng() });
         else if (roll < 0.78) addProp('rock', x, y, 17, true, { scale: 0.7 + rng() * 0.6 });
-        else if (roll < 0.90) addProp('tuft', x, y, 7, false, { scale: 0.8 + rng() * 0.5 });
+        else if (roll < 0.84) addProp('mushroom', x, y, 6, false, { color: rng(), scale: 0.7 + rng() * 0.6 });
+        else if (roll < 0.90) addProp('bush', x, y, 9, false, { scale: 0.75 + rng() * 0.5 });
+        else if (roll < 0.96) addProp('tuft', x, y, 7, false, { scale: 0.8 + rng() * 0.5 });
       } else if (b.weights.beach > 0.5) {
         if (roll < 0.14) addProp('rock', x, y, 14, true, { scale: 0.6 + rng() * 0.5 });
         else if (roll < 0.30) addProp('driftwood', x, y, 14, false, { scale: 0.8 + rng() * 0.5 });
       } else {
-        if (roll < 0.16 + n * 0.08) addProp('oak', x, y, 25, true, { scale: 0.85 + rng() * 0.45, tint: rng() });
-        else if (roll < 0.23) addProp('pine', x, y, 22, true, { scale: 0.85 + rng() * 0.4, tint: rng() });
-        else if (roll < 0.30) addProp('rock', x, y, 17, true, { scale: 0.7 + rng() * 0.6 });
-        else if (roll < 0.48) addProp('flower', x, y, 7, false, { color: rng(), scale: 0.8 + rng() * 0.6 });
-        else if (roll < 0.72) addProp('tuft', x, y, 7, false, { scale: 0.8 + rng() * 0.6 });
+        if (roll < 0.14 + n * 0.08) addProp('oak', x, y, 25, true, { scale: 0.85 + rng() * 0.45, tint: rng() });
+        else if (roll < 0.21) addProp('pine', x, y, 22, true, { scale: 0.85 + rng() * 0.4, tint: rng() });
+        else if (roll < 0.25) addProp('birch', x, y, 20, true, { scale: 0.85 + rng() * 0.35, tint: rng() });
+        else if (roll < 0.32) addProp('rock', x, y, 17, true, { scale: 0.7 + rng() * 0.6 });
+        else if (roll < 0.40) addProp('bush', x, y, 9, false, { scale: 0.75 + rng() * 0.5 });
+        else if (roll < 0.55) addProp('flower', x, y, 7, false, { color: rng(), scale: 0.8 + rng() * 0.6 });
+        else if (roll < 0.80) addProp('tuft', x, y, 7, false, { scale: 0.8 + rng() * 0.6 });
       }
     }
   }
 
-  // Extra flowers and grass tufts near the starting village road for colour.
-  for (let i = 0; i < 130; i++) {
+  // Extra flowers, grass tufts and shrubs near the starting village road for colour.
+  for (let i = 0; i < 240; i++) {
     const x = 700 + rng() * 1100;
     const y = 1050 + rng() * 750;
     if (clearZone(x, y, 6)) continue;
-    world.details.push({ type: rng() < 0.45 ? 'flower' : 'tuft', x, y, color: rng(), scale: 0.7 + rng() * 0.5 });
+    const r = rng();
+    const type = r < 0.42 ? 'flower' : r < 0.86 ? 'tuft' : 'bush';
+    world.details.push({ type, x, y, color: rng(), scale: 0.7 + rng() * 0.5 });
   }
 
   // ---- Ambient life --------------------------------------------------------

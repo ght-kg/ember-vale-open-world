@@ -2,6 +2,7 @@
 
 import { WORLD, PALETTE, ROADS, RIVER, RIVER_WIDTH, LAKE, BRIDGES } from './config.js';
 import { mulberry32, clamp, smoothstep, mixHex } from './random.js';
+import { getQuestTarget } from './quests.js';
 
 const TERRAIN_SCALE = 0.5;
 const MAP_SCALE = 0.25;
@@ -51,6 +52,7 @@ export function createRenderer(world) {
 
     drawWaterShimmer(ctx, world, bounds, state.time, night);
     drawCloudShadows(ctx, world, bounds);
+    drawWorldClouds(ctx, world, bounds, state.time, night);
     drawFlatStructures(ctx, world, bounds, state);
 
     // Depth-sorted everything tall
@@ -99,6 +101,11 @@ export function createRenderer(world) {
       if (s.x < bounds.x0 || s.x > bounds.x1 || s.y < bounds.y0 || s.y > bounds.y1) continue;
       push(s.y, () => drawShard(ctx, s, state.time));
     }
+    for (const ws of world.waystones) {
+      if (ws.attuned) continue;
+      if (ws.x < bounds.x0 || ws.x > bounds.x1 || ws.y < bounds.y0 || ws.y > bounds.y1) continue;
+      push(ws.y, () => drawWaystone(ctx, ws, state.time));
+    }
     for (const d of world.deer) {
       if (d.x < bounds.x0 || d.x > bounds.x1 || d.y < bounds.y0 || d.y > bounds.y1) continue;
       push(d.y, () => drawDeer(ctx, d, state.time));
@@ -125,13 +132,14 @@ export function createRenderer(world) {
     drawSwordArc(ctx, state.player, state.time);
     drawParticles(ctx, state.particles);
 
-    // Day-cycle tint
+    // Day-cycle tint and atmospheric sky light
     ctx.restore();
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    drawSkyLight(ctx, w, h, tod, golden, night);
     let tint = null;
-    if (night > 0.02) tint = `rgba(16,26,66,${(night * 0.60).toFixed(3)})`;
-    else if (golden > 0.02) tint = `rgba(255,168,80,${(golden * 0.17).toFixed(3)})`;
+    if (night > 0.02) tint = `rgba(16,26,66,${(night * 0.56).toFixed(3)})`;
+    else if (golden > 0.02) tint = `rgba(255,168,80,${(golden * 0.16).toFixed(3)})`;
     if (tint) { ctx.fillStyle = tint; ctx.fillRect(0, 0, w, h); }
 
     // Warm light halos drawn after the tint so lamps and embers glow at night
@@ -141,6 +149,7 @@ export function createRenderer(world) {
     if (night > 0.05) drawNightGlows(ctx, world, bounds, state, night);
     drawRipples(ctx, state.ripples);
     drawFloatTexts(ctx, state.floatTexts);
+    if (state.mode === 'play' && state.quest.step < 5) drawQuestArrow(ctx, state, zoom);
 
     ctx.restore();
     ctx.save();
@@ -190,6 +199,26 @@ function buildTerrain(world) {
     ctx.beginPath();
     ctx.ellipse(x, y, r, r * (0.5 + rng() * 0.5), rng() * 3.14, 0, 6.283);
     ctx.fill();
+  }
+
+  // Fine ground texture: leaf litter, pebbles and grass mottling (baked once).
+  for (let i = 0; i < 2400; i++) {
+    const x = rng() * WORLD.width;
+    const y = rng() * WORLD.height;
+    if (world.waterAt(x, y)) continue;
+    const b = world.biomeAt(x, y);
+    const col = b.name === 'desert' ? 'rgba(160,112,58,0.20)'
+      : b.name === 'snow' ? 'rgba(140,175,196,0.22)'
+      : b.name === 'forest' ? 'rgba(30,70,42,0.18)'
+      : 'rgba(58,112,52,0.16)';
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 2 + rng() * 4.5, 1 + rng() * 2.2, rng() * 3.14, 0, 6.283);
+    ctx.fill();
+    if (rng() < 0.16 && b.name === 'meadow') {
+      ctx.fillStyle = rng() < 0.5 ? 'rgba(255,232,148,0.55)' : 'rgba(255,170,190,0.45)';
+      ctx.beginPath(); ctx.arc(x + 4, y - 2, 1.4, 0, 6.283); ctx.fill();
+    }
   }
 
   // Roads painted before water so bridges alone cross the rivers.
@@ -359,6 +388,19 @@ function drawWaterShimmer(ctx, world, b, time, night) {
       ctx.moveTo(wx - 14, wy);
       ctx.quadraticCurveTo(wx, wy - 4, wx + 14, wy);
       ctx.stroke();
+      // Occasional sun glints on the ripples
+      const sparkle = Math.sin(time * 3.6 + wx * 0.07 + wy * 0.05);
+      if (sparkle > 0.93) {
+        const sa = (sparkle - 0.93) / 0.07 * (night > 0.5 ? 0.45 : 0.9);
+        ctx.strokeStyle = `rgba(255,255,240,${sa.toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(wx, wy - 6); ctx.lineTo(wx, wy + 6);
+        ctx.moveTo(wx - 5, wy); ctx.lineTo(wx + 5, wy);
+        ctx.stroke();
+        ctx.strokeStyle = night > 0.5 ? `rgba(180,220,255,${a * 0.55})` : `rgba(225,250,255,${a})`;
+        ctx.lineWidth = 3;
+      }
     }
   }
   ctx.restore();
@@ -372,6 +414,21 @@ function drawCloudShadows(ctx, world, b) {
     ctx.beginPath();
     ctx.ellipse(cl.x + 34, cl.y + 52, cl.rx * 0.85, cl.ry * 0.72, 0, 0, 6.283);
     ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawWorldClouds(ctx, world, b, time, night) {
+  ctx.save();
+  const alpha = (0.24 - night * 0.15) * (0.85 + 0.15 * Math.sin(time * 0.4));
+  for (const cl of world.clouds) {
+    if (cl.x + cl.rx < b.x0 || cl.x - cl.rx > b.x1 || cl.y + cl.ry < b.y0 || cl.y - cl.ry > b.y1) continue;
+    ctx.fillStyle = night > 0.5 ? `rgba(185,205,235,${alpha * 0.55})` : `rgba(255,252,240,${alpha})`;
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.ellipse(cl.x + i * cl.rx * 0.42, cl.y + Math.abs(i) * 8, cl.rx * 0.55, cl.ry * 0.65, 0, 0, 6.283);
+      ctx.fill();
+    }
   }
   ctx.restore();
 }
@@ -623,6 +680,49 @@ function drawProp(ctx, p, night, golden, time) {
       for (const [bx, by, br] of blobs) {
         ctx.fillStyle = hi;
         ctx.beginPath(); ctx.arc((bx - 4) * s, (by - 5) * s, br * 0.58 * s, 0, 6.283); ctx.fill();
+      }
+      break;
+    }
+    case 'birch': {
+      shadow(ctx, 0, 4, 20 * s, 9 * s, 0.22);
+      ctx.fillStyle = '#e8e3d4';
+      ctx.fillRect(-4 * s, -34 * s, 8 * s, 38 * s);
+      ctx.fillStyle = '#6e665a';
+      for (let i = 0; i < 3; i++) ctx.fillRect(-4 * s, (-26 + i * 11) * s, 8 * s, 2 * s);
+      const gold = p.tint > 0.45;
+      ctx.fillStyle = gold ? '#d8a844' : '#68a75c';
+      for (const [bx, by, br] of [[-12, -36, 12], [12, -34, 11], [0, -48, 14]]) {
+        ctx.beginPath(); ctx.arc(bx * s, by * s, br * s, 0, 6.283); ctx.fill();
+      }
+      ctx.fillStyle = gold ? '#f0cd6c' : '#8ec977';
+      ctx.beginPath(); ctx.arc(-4 * s, -50 * s, 8 * s, 0, 6.283); ctx.fill();
+      break;
+    }
+    case 'bush': {
+      shadow(ctx, 0, 2, 12 * s, 5 * s, 0.18);
+      ctx.fillStyle = '#376f41';
+      for (const [bx, by, br] of [[-7, -5, 8], [7, -5, 8], [0, -11, 10]]) {
+        ctx.beginPath(); ctx.arc(bx * s, by * s, br * s, 0, 6.283); ctx.fill();
+      }
+      ctx.fillStyle = '#5ba056';
+      ctx.beginPath(); ctx.arc(-3 * s, -12 * s, 5 * s, 0, 6.283); ctx.fill();
+      if ((p.color || 0) > 0.55) {
+        ctx.fillStyle = '#f5d25e';
+        ctx.beginPath(); ctx.arc(5 * s, -9 * s, 2 * s, 0, 6.283); ctx.fill();
+      }
+      break;
+    }
+    case 'mushroom': {
+      shadow(ctx, 0, 2, 7 * s, 3 * s, 0.16);
+      for (const [mx, my, ms] of [[-4, 0, 1], [5, -2, 0.75]]) {
+        ctx.fillStyle = '#f2e7cf';
+        ctx.fillRect((mx - 1.5 * ms) * s, (my - 7 * ms) * s, 3 * ms * s, 8 * ms * s);
+        ctx.fillStyle = (p.color || 0) > 0.5 ? '#d95b52' : '#e28a48';
+        ctx.beginPath();
+        ctx.arc(mx * s, (my - 7 * ms) * s, 6 * ms * s, Math.PI, 0);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(255,245,220,0.7)';
+        ctx.beginPath(); ctx.arc((mx - 2 * ms) * s, (my - 9 * ms) * s, 1.2 * ms * s, 0, 6.283); ctx.fill();
       }
       break;
     }
@@ -1397,4 +1497,186 @@ function drawVignette(ctx, w, h, night) {
 function hexA(hex, a) {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+// ---- Waystones, sky light, objective arrow and title vista ----------------
+
+function drawWaystone(ctx, ws, time) {
+  const pulse = 0.5 + 0.5 * Math.sin(time * 2.4 + ws.phase);
+  ctx.save();
+  ctx.translate(ws.x, ws.y);
+  // Light column visible from across the meadow
+  const beam = ctx.createLinearGradient(0, -190, 0, 10);
+  beam.addColorStop(0, 'rgba(140,225,255,0)');
+  beam.addColorStop(0.55, `rgba(140,225,255,${(0.12 + pulse * 0.10).toFixed(3)})`);
+  beam.addColorStop(1, `rgba(255,232,160,${(0.30 + pulse * 0.16).toFixed(3)})`);
+  ctx.fillStyle = beam;
+  ctx.beginPath();
+  ctx.moveTo(-6, 6); ctx.lineTo(-16, -190); ctx.lineTo(16, -190); ctx.lineTo(6, 6);
+  ctx.closePath(); ctx.fill();
+
+  shadow(ctx, 0, 4, 22, 10, 0.26);
+  ctx.strokeStyle = `rgba(255,220,130,${(0.55 + pulse * 0.35).toFixed(3)})`;
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.ellipse(0, 2, 22 + pulse * 3, 10 + pulse * 1.5, 0, 0, 6.283); ctx.stroke();
+
+  ctx.fillStyle = '#87969b';
+  ctx.beginPath(); ctx.moveTo(-12, 2); ctx.lineTo(-9, -46); ctx.lineTo(9, -46); ctx.lineTo(12, 2); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#b6c3c6';
+  ctx.beginPath(); ctx.moveTo(-9, -46); ctx.lineTo(0, -58); ctx.lineTo(9, -46); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#5f7378';
+  ctx.fillRect(-12, 2, 24, 6);
+
+  // Glowing rune
+  ctx.save();
+  ctx.shadowColor = '#7be4ff';
+  ctx.shadowBlur = 12 + pulse * 8;
+  ctx.fillStyle = `rgba(155,238,255,${(0.75 + pulse * 0.25).toFixed(3)})`;
+  ctx.beginPath();
+  ctx.moveTo(0, -39); ctx.lineTo(5, -30); ctx.lineTo(0, -21); ctx.lineTo(-5, -30); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.restore();
+}
+
+function drawSkyLight(ctx, w, h, tod, golden, night) {
+  // Directional sunlight wash: warm at golden hour, cool at dawn, blue at night.
+  const dawn = clamp(smoothstep(0.18, 0.26, tod) * (1 - smoothstep(0.35, 0.45, tod)), 0, 1);
+  const g = ctx.createLinearGradient(w * 0.85, 0, w * 0.1, h);
+  if (night > 0.35) {
+    g.addColorStop(0, `rgba(110,150,235,${(0.10 * night).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(10,20,55,0)');
+  } else if (golden > 0.05) {
+    g.addColorStop(0, `rgba(255,206,124,${(0.16 * golden).toFixed(3)})`);
+    g.addColorStop(0.55, `rgba(255,170,90,${(0.06 * golden).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(255,170,90,0)');
+  } else if (dawn > 0.05) {
+    g.addColorStop(0, `rgba(255,188,178,${(0.11 * dawn).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(255,188,178,0)');
+  } else {
+    g.addColorStop(0, 'rgba(255,248,215,0.08)');
+    g.addColorStop(1, 'rgba(255,248,215,0)');
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+}
+
+function drawQuestArrow(ctx, state, zoom) {
+  const p = state.player;
+  const target = getQuestTarget(state.quest, state.world, p.x, p.y);
+  const dx = target.x - p.x;
+  const dy = target.y - p.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 170) return;
+  const a = Math.atan2(dy, dx);
+  const r = 52 / zoom;
+  const pulse = 1 + 0.1 * Math.sin(state.time * 4);
+  ctx.save();
+  ctx.translate(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r - 12 / zoom);
+  ctx.rotate(a);
+  ctx.scale(pulse / zoom, pulse / zoom);
+  ctx.shadowColor = 'rgba(255,196,80,0.9)';
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = '#ffd55e';
+  ctx.strokeStyle = '#5b3412';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(13, 0); ctx.lineTo(-7, -9); ctx.lineTo(-3, 0); ctx.lineTo(-7, 9); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
+export function drawTitleHero(ctx, w, h, state) {
+  const t = state.time;
+  const horizon = h * 0.56;
+  ctx.save();
+
+  // Sky gradient, feathering into the live golden-hour world below the horizon.
+  const sky = ctx.createLinearGradient(0, 0, 0, h * 0.9);
+  sky.addColorStop(0, 'rgba(16,24,54,0.96)');
+  sky.addColorStop(0.26, 'rgba(52,49,96,0.94)');
+  sky.addColorStop(0.48, 'rgba(158,86,92,0.90)');
+  sky.addColorStop(0.66, 'rgba(244,158,86,0.76)');
+  sky.addColorStop(0.82, 'rgba(255,210,130,0.28)');
+  sky.addColorStop(1, 'rgba(255,210,130,0)');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h * 0.9);
+
+  // Low sun and warm halo
+  const sx = w * 0.74, sy = horizon * 0.74;
+  const halo = ctx.createRadialGradient(sx, sy, 8, sx, sy, Math.min(w, h) * 0.34);
+  halo.addColorStop(0, 'rgba(255,246,205,0.92)');
+  halo.addColorStop(0.14, 'rgba(255,212,130,0.55)');
+  halo.addColorStop(0.45, 'rgba(255,145,75,0.20)');
+  halo.addColorStop(1, 'rgba(255,145,75,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(sx, sy, Math.min(w, h) * 0.34, 0, 6.283); ctx.fill();
+  ctx.fillStyle = 'rgba(255,244,205,0.9)';
+  ctx.beginPath(); ctx.arc(sx, sy, Math.min(w, h) * 0.052, 0, 6.283); ctx.fill();
+
+  // Layered mountain ridges with snowy highlights
+  const ridge = (baseY, amp, color, seed, snow) => {
+    ctx.beginPath();
+    ctx.moveTo(0, horizon + 90);
+    for (let x = 0; x <= w; x += 14) {
+      const u = x / w;
+      const y = baseY
+        - Math.sin(u * Math.PI * (2.3 + seed) + seed) * amp
+        - Math.sin(u * Math.PI * (5.5 + seed * 2) + seed * 3) * amp * 0.36
+        - Math.cos(u * Math.PI * 9 + seed) * amp * 0.12;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(w, horizon + 90);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    if (snow) {
+      ctx.save(); ctx.clip();
+      const sg = ctx.createLinearGradient(0, baseY - amp * 1.3, 0, baseY + 8);
+      sg.addColorStop(0, 'rgba(240,248,255,0.55)');
+      sg.addColorStop(0.55, 'rgba(210,232,245,0.12)');
+      sg.addColorStop(1, 'rgba(210,232,245,0)');
+      ctx.fillStyle = sg;
+      ctx.fillRect(0, baseY - amp * 1.5, w, amp * 1.6);
+      ctx.restore();
+    }
+  };
+  ridge(horizon * 0.80, h * 0.11, 'rgba(92,84,132,0.72)', 1.2, true);
+  ridge(horizon * 0.96, h * 0.10, 'rgba(49,58,94,0.82)', 2.6, true);
+  ridge(horizon * 1.12, h * 0.075, 'rgba(28,43,62,0.80)', 4.1, false);
+
+  // Silhouetted pine forests framing the left and right edges
+  const pine = (x, y, s, col) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(x - 2 * s, y - 8 * s, 4 * s, 10 * s);
+    for (let i = 0; i < 3; i++) {
+      const ww = (17 - i * 4) * s;
+      const top = y - (20 + i * 14) * s;
+      const bot = y - (6 + i * 10) * s;
+      ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x - ww, bot); ctx.lineTo(x + ww, bot); ctx.closePath(); ctx.fill();
+    }
+  };
+  for (let i = 0; i < 16; i++) {
+    const u = i / 15;
+    const edge = i < 8 ? u * w * 0.24 : w - (1 - u) * w * 0.24;
+    const s = 0.85 + (i % 4) * 0.28;
+    pine(edge, horizon * (1.05 + (i % 3) * 0.045), s, 'rgba(18,32,42,0.82)');
+  }
+
+  // Warm mist band along the horizon
+  const mist = ctx.createLinearGradient(0, horizon * 0.92, 0, horizon * 1.45);
+  mist.addColorStop(0, 'rgba(255,198,132,0)');
+  mist.addColorStop(0.45, 'rgba(255,197,128,0.22)');
+  mist.addColorStop(1, 'rgba(255,197,128,0)');
+  ctx.fillStyle = mist;
+  ctx.fillRect(0, horizon * 0.92, w, horizon * 0.55);
+
+  // Drifting ember motes
+  for (let i = 0; i < 24; i++) {
+    const mx = ((i * 137.3 + t * (8 + (i % 5) * 3)) % (w + 60)) - 30;
+    const my = ((i * 79.7 - t * (10 + (i % 4) * 4)) % (h * 0.85) + h * 0.85) % (h * 0.85);
+    const r = 1.2 + (i % 3) * 0.7;
+    ctx.fillStyle = `rgba(255,${200 + (i % 3) * 15},120,${(0.25 + 0.35 * (0.5 + 0.5 * Math.sin(t * 2 + i))).toFixed(3)})`;
+    ctx.beginPath(); ctx.arc(mx, my, r, 0, 6.283); ctx.fill();
+  }
+  ctx.restore();
 }

@@ -7,6 +7,8 @@ export function createQuestState() {
     step: 0,
     shards: 0,
     braziersLit: 0,
+    waystones: 0,
+    score: 0,
     oilDelivered: false,
     bellRung: false,
     spireLit: false,
@@ -59,7 +61,32 @@ export function getQuestTarget(quest, world, px, py) {
   return { x: s.target.x, y: s.target.y, name: s.targetName, done: false };
 }
 
-export function dialogueForNpc(npc, quest) {
+const NPC_FLAVOR = {
+  maren: [
+    'Old stories say the vale was green even before the first winter. Keep the fire alive and it will be green again.',
+    'Travel light, listen to the river, and the vale will show you its secrets.',
+    'A hero is simply someone who keeps walking when the road grows steep.',
+  ],
+  bram: [
+    'The harbor lamps burn brightest on nights when the sea fog rolls in. A good omen for travelers.',
+    'My grandfather swore the bell beneath Mirrorlake could be heard from the dunes on a quiet dawn.',
+    'Take the coastal road east if you seek the ruins; the sand hides old embers.',
+  ],
+  tova: [
+    'The millstones turn faster when the wind comes off the White Peaks. You can hear it from the bridge.',
+    'If you find wildflowers by the road, stop a moment — the vale is worth more than speed.',
+  ],
+  sera: [
+    'I mapped the causeway to the sunken bell by watching the herons at dusk.',
+    'Beware the snowy pass above the Frost Gate; the wind there bites even in summer.',
+  ],
+  rashid: [
+    'The Sand Kings left no crowns, only broken columns and stories written in ash.',
+    'I have searched the dunes for a map to the bell, but the wind rewrites it every morning.',
+  ],
+};
+
+export function dialogueForNpc(npc, quest, variant = 0) {
   const lines = [];
   let action = null;
   if (npc.id === 'maren') {
@@ -90,6 +117,8 @@ export function dialogueForNpc(npc, quest) {
     lines.push('These ruins belonged to the Sand Kings. They say the bell beneath the lake was forged in the same fire as the Spire.');
     lines.push('Watch for ember sprites among the columns; they guard the old embers jealously.');
   }
+  const flavor = NPC_FLAVOR[npc.id];
+  if (flavor && flavor.length) lines.push(flavor[Math.abs(variant) % flavor.length]);
   return { name: npc.name, color: npc.color, lines, action };
 }
 
